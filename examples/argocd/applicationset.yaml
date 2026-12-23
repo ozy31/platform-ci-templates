@@ -1,0 +1,87 @@
+# The GitOps side of gitops-promote.yml: one ApplicationSet that turns
+#
+#   apps/<app>/<env>/values.yaml          (written by the promotion PRs)
+#
+# into one Argo CD Application per app, per cluster of that environment.
+#
+# Clusters are registered in Argo CD with labels, e.g.
+#   env=prod  region=eu-west-1    env=prod  region=sa-east-1    env=test  region=eu-west-1
+# so adding a region or a new market is registering one more cluster; every
+# app that has a values file for that env follows without a new manifest.
+#
+# Per-region overrides are optional: apps/<app>/<env>/<region>.yaml is
+# layered on top when it exists (ignoreMissingValueFiles).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: services
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          # Every values file the promotion workflow maintains: path[1] = app, path[2] = env.
+          - git:
+              repoURL: https://github.com/example-org/gitops.git
+              revision: main
+              files:
+                - path: "apps/*/*/values.yaml"
+          # Every cluster of that env.
+          - clusters:
+              selector:
+                matchLabels:
+                  env: "{{ index .path.segments 2 }}"
+  template:
+    metadata:
+      name: "{{ index .path.segments 1 }}-{{ .metadata.labels.env }}-{{ .metadata.labels.region }}"
+      labels:
+        app: "{{ index .path.segments 1 }}"
+        env: "{{ .metadata.labels.env }}"
+        region: "{{ .metadata.labels.region }}"
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: "{{ .metadata.labels.env }}"
+      sources:
+        # Shared service chart, pinned; values come from the GitOps repo below.
+        - repoURL: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/charts
+          chart: service
+          targetRevision: 1.4.0
+          helm:
+            releaseName: "{{ index .path.segments 1 }}"
+            ignoreMissingValueFiles: true
+            valueFiles:
+              - "$values/{{ .path.path }}/values.yaml"
+              - "$values/{{ .path.path }}/{{ .metadata.labels.region }}.yaml"
+            parameters:
+              - name: global.region
+                value: "{{ .metadata.labels.region }}"
+        - repoURL: https://github.com/example-org/gitops.git
+          targetRevision: main
+          ref: values
+      destination:
+        server: "{{ .server }}"
+        namespace: "{{ index .path.segments 1 }}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+        retry:
+          limit: 5
+          backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+  # Roll prod out region by region: the first region syncs, the rest wait for it to be healthy.
+  strategy:
+    type: RollingSync
+    rollingSync:
+      steps:
+        - matchExpressions:
+            - { key: env, operator: NotIn, values: [prod] }
+        - matchExpressions:
+            - { key: region, operator: In, values: [eu-west-1] }
+        - matchExpressions:
+            - { key: env, operator: In, values: [prod] }

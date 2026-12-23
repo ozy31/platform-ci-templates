@@ -52,6 +52,15 @@ jobs:
                 echo "ok  $f"
               done
 
+      - name: Argo CD examples match the CRD schema
+        run: |
+          set -euo pipefail
+          curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP" kubeconform
+          "$RUNNER_TEMP/kubeconform" -strict -summary \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            examples/argocd/*.yaml
+
   go:
     name: Go CI
     uses: ./.github/workflows/go-service-ci.yml

@@ -32,7 +32,7 @@ flowchart LR
 
     subgraph ci["CI: reusable workflows"]
         direction TB
-        test["go-service-ci / node-service-ci<br/>lint + tests"]
+        test["go / php / node service CI<br/>lint + tests"]
         sec["security-scan<br/>trivy fs + IaC, gitleaks"]
         build["docker-build-push<br/>build, Trivy image scan"]
         push["push multi-arch image<br/>SBOM + provenance + cosign signature"]
@@ -46,15 +46,18 @@ flowchart LR
     push --> ecr[(Amazon ECR)]
     push --> promote["gitops-promote<br/>bump image tag"]
     promote -->|pull request| gitops[(GitOps repository)]
-    gitops -->|review + merge| argo[Argo CD]
+    gitops -->|review + merge| argo["Argo CD<br/>ApplicationSet env × region"]
     argo -->|sync| k8s[(Kubernetes)]
     k8s -. pulls signed image .-> ecr
+    argo -. synced .-> dd["datadog-deployment<br/>DORA + event"]
 ```
 
 CI never holds cluster credentials. It produces a signed image and a pull
 request against the GitOps repository; Argo CD makes the change in the
 cluster. Deploys can be reviewed, audited in git history and rolled back by
-reverting a commit.
+reverting a commit. [`examples/argocd`](examples/argocd) shows the
+ApplicationSet on the receiving end: one Application per app per cluster,
+rolled out non-prod first and then prod region by region.
 
 ## Template catalog
 
@@ -255,6 +258,7 @@ demo/                 Go service, distroless Dockerfile and Helm chart used by s
 demo-php/             PHP service (PHPUnit, PHPStan level max) used by self-test
 examples/
   github-actions/     caller workflows for service and infra repositories
+  argocd/             ApplicationSet that deploys what gitops-promote writes (env x region)
 gitlab/               GitLab CI templates and example pipeline
 jenkins/              Jenkins shared library
 ```
