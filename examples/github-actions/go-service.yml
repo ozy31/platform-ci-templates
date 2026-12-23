@@ -65,3 +65,18 @@ jobs:
       app-client-id: ${{ vars.GITOPS_APP_CLIENT_ID }}
     secrets:
       app-private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+
+  # After Argo CD has synced staging (here: the promotion PR was auto-merged),
+  # record the deployment in Datadog DORA metrics and as a dashboard event.
+  datadog-staging:
+    if: github.event_name == 'push'
+    needs: [image, promote-staging]
+    uses: ozy31/platform-ci-templates/.github/workflows/datadog-deployment.yml@v1.0.0
+    permissions: {}
+    with:
+      service: payments-api
+      env: staging
+      version: ${{ needs.image.outputs.sha-tag }}
+      team: payments
+    secrets:
+      datadog-api-key: ${{ secrets.DATADOG_API_KEY }}

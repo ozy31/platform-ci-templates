@@ -1,0 +1,134 @@
+# Reusable workflow: tell Datadog that a deployment happened.
+#
+# Sends two things, both keyed on service + env + version so they line up
+# with APM (DD_SERVICE / DD_ENV / DD_VERSION on the workload):
+#   1. a DORA deployment (deployment frequency, lead time, change failure
+#      rate in Datadog DORA Metrics), and
+#   2. an event, which shows up as a marker on dashboards and monitors, so a
+#      latency jump can be matched to the release that caused it.
+#
+# Call it after the deployment is actually live (after the Argo CD sync or
+# the promotion PR merge), not when the image is built.
+#
+# Secrets: `datadog-api-key` (an API key, not an application key).
+# Caller permissions required: none
+name: datadog-deployment
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: Service name, as in DD_SERVICE.
+        type: string
+        required: true
+      env:
+        description: Environment, as in DD_ENV, e.g. `prod`.
+        type: string
+        required: true
+      version:
+        description: Deployed version, as in DD_VERSION (image tag or git SHA).
+        type: string
+        required: true
+      started-at:
+        description: Deployment start as a Unix timestamp in seconds (e.g. from `date +%s` in the deploy job). Empty means "now", i.e. a zero-length deployment.
+        type: string
+        default: ""
+      datadog-site:
+        description: Datadog site, e.g. `datadoghq.eu`, `datadoghq.com`, `us5.datadoghq.com`.
+        type: string
+        default: datadoghq.eu
+      dora:
+        description: Send a DORA deployment.
+        type: boolean
+        default: true
+      event:
+        description: Send a dashboard event.
+        type: boolean
+        default: true
+      team:
+        description: Optional team tag.
+        type: string
+        default: ""
+      runs-on:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+    secrets:
+      datadog-api-key:
+        description: Datadog API key.
+        required: true
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Datadog deployment ${{ inputs.service }}@${{ inputs.version }} (${{ inputs.env }})
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Send DORA deployment and event
+        env:
+          DD_API_KEY: ${{ secrets.datadog-api-key }}
+          DD_SITE: ${{ inputs.datadog-site }}
+          SERVICE: ${{ inputs.service }}
+          DEPLOY_ENV: ${{ inputs.env }}
+          VERSION: ${{ inputs.version }}
+          STARTED_AT: ${{ inputs.started-at }}
+          TEAM: ${{ inputs.team }}
+          SEND_DORA: ${{ inputs.dora }}
+          SEND_EVENT: ${{ inputs.event }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DD_API_KEY" ]]; then
+            echo "::error::datadog-api-key is empty"; exit 1
+          fi
+          now="$(date +%s)"
+          start="${STARTED_AT:-$now}"
+          if ! [[ "$start" =~ ^[0-9]+$ ]] || (( start > now )); then
+            echo "::error::started-at must be a Unix timestamp in seconds, not in the future (got '$start')"; exit 1
+          fi
+          tags="$(jq -cn --arg s "$SERVICE" --arg e "$DEPLOY_ENV" --arg v "$VERSION" --arg t "$TEAM" \
+            '["service:\($s)", "env:\($e)", "version:\($v)", "source:github-actions"] + (if $t != "" then ["team:\($t)"] else [] end)')"
+
+          post() { # post <path> <json>
+            local code
+            code="$(curl -sS -o /tmp/dd-response.json -w '%{http_code}' -X POST "https://api.${DD_SITE}$1" \
+              -H "DD-API-KEY: ${DD_API_KEY}" -H 'Content-Type: application/json' --data "$2")"
+            if [[ "$code" != 2* ]]; then
+              echo "::error::Datadog $1 returned HTTP $code: $(head -c 500 /tmp/dd-response.json)"; return 1
+            fi
+            echo "Datadog $1: HTTP $code"
+          }
+
+          if [[ "$SEND_DORA" == "true" ]]; then
+            body="$(jq -cn --arg s "$SERVICE" --arg e "$DEPLOY_ENV" --arg v "$VERSION" \
+              --arg sha "$SHA" --arg repo "$REPO_URL" --arg team "$TEAM" \
+              --argjson start "$start" --argjson end "$now" \
+              '{data: {attributes: ({
+                  service: $s, env: $e, version: $v,
+                  started_at: ($start * 1000000000), finished_at: ($end * 1000000000),
+                  git: {commit_sha: $sha, repository_url: $repo}
+                } + (if $team != "" then {team: $team} else {} end))}}')"
+            post /api/v2/dora/deployment "$body"
+          fi
+
+          if [[ "$SEND_EVENT" == "true" ]]; then
+            body="$(jq -cn --arg s "$SERVICE" --arg e "$DEPLOY_ENV" --arg v "$VERSION" \
+              --arg run "$RUN_URL" --arg sha "$SHA" --arg actor "$ACTOR" --argjson tags "$tags" \
+              '{title: "Deployed \($s) \($v) to \($e)",
+                text: "%%% \nCommit `\($sha)` by \($actor). [Workflow run](\($run))\n %%%",
+                tags: $tags, alert_type: "info", source_type_name: "github"}')"
+            post /api/v1/events "$body"
+          fi
+
+          {
+            echo "### Datadog deployment"
+            echo "| service | env | version | duration |"
+            echo "|---|---|---|---|"
+            echo "| \`$SERVICE\` | \`$DEPLOY_ENV\` | \`$VERSION\` | $(( now - start ))s |"
+          } >> "$GITHUB_STEP_SUMMARY"
