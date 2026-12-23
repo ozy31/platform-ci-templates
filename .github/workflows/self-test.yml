@@ -61,6 +61,15 @@ jobs:
       working-directory: demo
       coverage-min: 30
 
+  php:
+    name: PHP CI
+    uses: ./.github/workflows/php-service-ci.yml
+    permissions:
+      contents: read
+    with:
+      working-directory: demo-php
+      coverage-min: 80
+
   security:
     name: Security scan
     uses: ./.github/workflows/security-scan.yml

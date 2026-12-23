@@ -1,0 +1,116 @@
+# Reusable workflow: CI for a PHP service - composer validation and audit,
+# coding standard, static analysis and tests.
+#
+# Each tool step runs only when the project has it (vendor/bin/<tool> after
+# install), so a service can adopt PHPStan or PHP-CS-Fixer one at a time
+# without forking the template.
+#
+# Caller permissions required: contents: read
+name: php-service-ci
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory containing composer.json.
+        type: string
+        default: "."
+      php-version:
+        description: PHP version.
+        type: string
+        default: "8.4"
+      extensions:
+        description: Extra PHP extensions (setup-php syntax), e.g. `intl, pdo_pgsql, redis`.
+        type: string
+        default: ""
+      coverage-min:
+        description: Minimum line coverage in percent (needs PHPUnit; 0 disables the gate).
+        type: number
+        default: 0
+      audit:
+        description: Fail on known vulnerable dependencies (`composer audit`).
+        type: boolean
+        default: true
+      runs-on:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+
+permissions: {}
+
+concurrency:
+  group: php-ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.working-directory }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: PHP lint & test
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ inputs.php-version }}
+          extensions: ${{ inputs.extensions }}
+          coverage: ${{ inputs.coverage-min > 0 && 'pcov' || 'none' }}
+          tools: composer:v2
+
+      - name: Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ inputs.php-version }}-${{ hashFiles(format('{0}/composer.lock', inputs.working-directory), format('{0}/composer.json', inputs.working-directory)) }}
+          restore-keys: composer-${{ runner.os }}-${{ inputs.php-version }}-
+
+      - name: composer validate
+        # --strict also fails when composer.lock is out of date with composer.json.
+        run: composer validate --strict --no-check-publish
+
+      - name: composer install
+        # Plugins and scripts are third-party code; they stay off in CI.
+        run: composer install --no-interaction --no-progress --prefer-dist --no-plugins --no-scripts
+
+      - name: composer audit
+        if: inputs.audit
+        run: composer audit --no-interaction --locked
+
+      - name: Syntax check
+        run: |
+          set -euo pipefail
+          find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 -P4 php -l -d display_errors=1 > /dev/null
+
+      - name: PHP-CS-Fixer
+        if: hashFiles(format('{0}/vendor/bin/php-cs-fixer', inputs.working-directory)) != ''
+        run: vendor/bin/php-cs-fixer check --diff --no-interaction
+
+      - name: PHPStan
+        if: hashFiles(format('{0}/vendor/bin/phpstan', inputs.working-directory)) != ''
+        run: vendor/bin/phpstan analyse --no-progress --error-format=github
+
+      - name: PHPUnit
+        if: hashFiles(format('{0}/vendor/bin/phpunit', inputs.working-directory)) != ''
+        env:
+          MIN: ${{ inputs.coverage-min }}
+        run: |
+          set -euo pipefail
+          if [[ "$MIN" == "0" ]]; then
+            vendor/bin/phpunit --colors=never
+            exit 0
+          fi
+          vendor/bin/phpunit --colors=never --coverage-text=coverage.txt --only-summary-for-coverage-text
+          pct="$(grep -m1 -E '^\s*Lines:' coverage.txt | grep -oE '[0-9]+(\.[0-9]+)?%' | head -1 | tr -d '%')"
+          echo "Line coverage: ${pct}% (minimum ${MIN}%)" | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -v p="$pct" -v m="$MIN" 'BEGIN { exit (p + 0 >= m + 0) ? 0 : 1 }' \
+            || { echo "::error::Line coverage ${pct}% is below ${MIN}%"; exit 1; }

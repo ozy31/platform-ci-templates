@@ -70,6 +70,7 @@ job must grant. A reusable workflow cannot get more than its caller grants.
 | [`helm-release.yml`](.github/workflows/helm-release.yml) | `helm lint --strict`, render, package (version/appVersion override), push to ECR as an OCI artifact | `chart-path`*, `push`, `registry`, `chart-version`, `app-version`, `values-files`, `aws-role-arn` | none | `contents: read`, `id-token: write` |
 | [`gitops-promote.yml`](.github/workflows/gitops-promote.yml) | Updates image tag (and digest) in a values file of a GitOps repo with `yq` and opens or updates a promotion PR; optional auto-merge | `gitops-repository`*, `values-file`*, `app-name`*, `environment`*, `image-tag`*, `image-digest`, `tag-path`, `auto-merge`, `app-client-id` | `app-private-key` (GitHub App) or `token` (fine-grained PAT) | `contents: read` |
 | [`go-service-ci.yml`](.github/workflows/go-service-ci.yml) | `go mod verify`/`tidy -diff`, gofmt, vet, golangci-lint v2, race tests, coverage gate, build | `working-directory`, `golangci-lint-version`, `race`, `coverage-min` | none | `contents: read` |
+| [`php-service-ci.yml`](.github/workflows/php-service-ci.yml) | `composer validate --strict` (lock in sync), install with plugins and scripts off, `composer audit`, syntax check, then PHP-CS-Fixer, PHPStan and PHPUnit when the project has them, line-coverage gate | `working-directory`, `php-version`, `extensions`, `coverage-min`, `audit` | none | `contents: read` |
 | [`node-service-ci.yml`](.github/workflows/node-service-ci.yml) | `npm ci` (install scripts disabled by default), `npm audit signatures`, lint, test, build | `working-directory`, `node-version`, `ignore-scripts`, `test-command` | none | `contents: read` |
 
 `*` = required. Every workflow also accepts `runs-on` (except
@@ -250,6 +251,7 @@ Attached attestations can be inspected with
   dependabot.yml      keeps pinned actions, Go modules and base images current
 bitbucket/            Bitbucket Pipelines + runner autoscaler notes
 demo/                 Go service, distroless Dockerfile and Helm chart used by self-test
+demo-php/             PHP service (PHPUnit, PHPStan level max) used by self-test
 examples/
   github-actions/     caller workflows for service and infra repositories
 gitlab/               GitLab CI templates and example pipeline
@@ -264,6 +266,7 @@ required**:
 - `actionlint` (with shellcheck) on all workflows, YAML validation of the
   other templates
 - `go-service-ci` on `demo/`
+- `php-service-ci` on `demo-php/` (80% line coverage gate)
 - `security-scan` on the whole repository
 - `docker-build-push`: build and scan, and push and sign only on `main`
   when the repository variable `AWS_ROLE_ARN` (and optionally `AWS_REGION`)
@@ -275,6 +278,7 @@ Run the same checks locally:
 ```sh
 actionlint
 (cd demo && go test -race ./... && docker build -t demo:local .)
+(cd demo-php && composer install && vendor/bin/phpstan analyse && vendor/bin/phpunit)
 helm lint --strict demo/chart
 trivy config --severity HIGH,CRITICAL .
 ```

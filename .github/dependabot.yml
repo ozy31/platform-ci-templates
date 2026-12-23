@@ -20,6 +20,13 @@ updates:
     commit-message:
       prefix: deps
 
+  - package-ecosystem: composer
+    directory: /demo-php
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+
   - package-ecosystem: docker
     directory: /demo
     schedule:
