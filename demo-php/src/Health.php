@@ -12,9 +12,7 @@ namespace Demo;
 final class Health
 {
     /** @param array<string, callable(): bool> $checks */
-    public function __construct(private readonly array $checks = [])
-    {
-    }
+    public function __construct(private readonly array $checks = []) {}
 
     /** @return array{status: string} */
     public function live(): array

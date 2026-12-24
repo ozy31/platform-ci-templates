@@ -1,1 +1,1 @@
-{"version":2,"defects":[],"times":{"Demo\\Tests\\HealthTest::testLiveIgnoresDependencies":0,"Demo\\Tests\\HealthTest::testReadyReportsEveryFailedCheck":0,"Demo\\Tests\\HealthTest::testReadyWithoutChecksIsOk":0}}
+{"version":2,"defects":[],"times":{"Demo\\Tests\\HealthTest::testLiveIgnoresDependencies":0.001,"Demo\\Tests\\HealthTest::testReadyReportsEveryFailedCheck":0,"Demo\\Tests\\HealthTest::testReadyWithoutChecksIsOk":0}}

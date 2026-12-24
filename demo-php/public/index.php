@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
-$health = new Demo\Health(['config' => static fn (): bool => getenv('APP_ENV') !== false]);
+$health = new Demo\Health(['config' => static fn(): bool => getenv('APP_ENV') !== false]);
 $uri = $_SERVER['REQUEST_URI'] ?? '/';
 $path = is_string($uri) ? parse_url($uri, PHP_URL_PATH) : '/';
 
