@@ -1,0 +1,81 @@
+# Example: .github/workflows/ci.yml in a PHP service repository (Symfony, Laravel or plain PHP).
+#
+#   PR   -> composer validate/audit, PHP-CS-Fixer, PHPStan, PHPUnit, security scan, image build + scan
+#   main -> same, then push + sign to ECR, open a GitOps PR for staging, record the deploy in Datadog
+#
+# Pin the templates to a release tag or a full commit SHA.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    uses: ozy31/platform-ci-templates/.github/workflows/php-service-ci.yml@v1.0.0
+    permissions:
+      contents: read
+    with:
+      php-version: "8.4"
+      extensions: intl, pdo_pgsql, redis
+      coverage-min: 70
+
+  security:
+    uses: ozy31/platform-ci-templates/.github/workflows/security-scan.yml@v1.0.0
+    permissions:
+      contents: read
+      id-token: write # requested by the optional trivy-image job; GitHub validates it even when skipped
+      security-events: write
+      actions: read
+
+  image:
+    needs: [test, security]
+    uses: ozy31/platform-ci-templates/.github/workflows/docker-build-push.yml@v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+      security-events: write
+      actions: read
+    with:
+      image-name: team/booking-web
+      push: ${{ github.event_name == 'push' }}
+      aws-role-arn: arn:aws:iam::123456789012:role/gha-booking-web-ecr-push
+      aws-region: eu-west-1
+
+  promote-staging:
+    if: github.event_name == 'push'
+    needs: image
+    uses: ozy31/platform-ci-templates/.github/workflows/gitops-promote.yml@v1.0.0
+    permissions:
+      contents: read
+    with:
+      gitops-repository: example-org/gitops
+      values-file: apps/booking-web/staging/values.yaml
+      app-name: booking-web
+      environment: staging
+      image-tag: ${{ needs.image.outputs.sha-tag }}
+      image-digest: ${{ needs.image.outputs.digest }}
+      auto-merge: true
+      app-client-id: ${{ vars.GITOPS_APP_CLIENT_ID }}
+    secrets:
+      app-private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+
+  datadog-staging:
+    if: github.event_name == 'push'
+    needs: [image, promote-staging]
+    uses: ozy31/platform-ci-templates/.github/workflows/datadog-deployment.yml@v1.0.0
+    permissions: {}
+    with:
+      service: booking-web
+      env: staging
+      version: ${{ needs.image.outputs.sha-tag }}
+      team: booking
+    secrets:
+      datadog-api-key: ${{ secrets.DATADOG_API_KEY }}

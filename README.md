@@ -135,7 +135,7 @@ jobs:
 ```
 
 More complete callers are in [`examples/github-actions/`](examples/github-actions):
-Go service, Node service, Terraform and Helm chart release.
+Go service, PHP service (with GitOps promotion and a Datadog deployment record), Node service, Terraform and Helm chart release.
 
 > Pin templates to a tag for readability, or to a full commit SHA for
 > immutability. Dependabot's `github-actions` ecosystem updates either form.
