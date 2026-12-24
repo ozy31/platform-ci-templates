@@ -99,13 +99,13 @@ permissions: {}
 
 jobs:
   test:
-    uses: ozy31/platform-ci-templates/.github/workflows/go-service-ci.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/go-service-ci.yml@v1.1.0
     permissions:
       contents: read
 
   image:
     needs: test
-    uses: ozy31/platform-ci-templates/.github/workflows/docker-build-push.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/docker-build-push.yml@v1.1.0
     permissions:
       contents: read
       id-token: write
@@ -119,7 +119,7 @@ jobs:
   promote-staging:
     if: github.event_name == 'push'
     needs: image
-    uses: ozy31/platform-ci-templates/.github/workflows/gitops-promote.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/gitops-promote.yml@v1.1.0
     permissions:
       contents: read
     with:

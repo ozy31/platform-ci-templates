@@ -11,7 +11,7 @@ permissions: {}
 
 jobs:
   chart:
-    uses: ozy31/platform-ci-templates/.github/workflows/helm-release.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/helm-release.yml@v1.1.0
     permissions:
       contents: read
       id-token: write

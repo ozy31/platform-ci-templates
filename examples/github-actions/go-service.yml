@@ -20,14 +20,14 @@ concurrency:
 
 jobs:
   test:
-    uses: ozy31/platform-ci-templates/.github/workflows/go-service-ci.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/go-service-ci.yml@v1.1.0
     permissions:
       contents: read
     with:
       coverage-min: 70
 
   security:
-    uses: ozy31/platform-ci-templates/.github/workflows/security-scan.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/security-scan.yml@v1.1.0
     permissions:
       contents: read
       id-token: write # requested by the optional trivy-image job; GitHub validates it even when skipped
@@ -36,7 +36,7 @@ jobs:
 
   image:
     needs: [test, security]
-    uses: ozy31/platform-ci-templates/.github/workflows/docker-build-push.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/docker-build-push.yml@v1.1.0
     permissions:
       contents: read
       id-token: write
@@ -51,7 +51,7 @@ jobs:
   promote-staging:
     if: github.event_name == 'push'
     needs: image
-    uses: ozy31/platform-ci-templates/.github/workflows/gitops-promote.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/gitops-promote.yml@v1.1.0
     permissions:
       contents: read
     with:
@@ -71,7 +71,7 @@ jobs:
   datadog-staging:
     if: github.event_name == 'push'
     needs: [image, promote-staging]
-    uses: ozy31/platform-ci-templates/.github/workflows/datadog-deployment.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/datadog-deployment.yml@v1.1.0
     permissions: {}
     with:
       service: payments-api

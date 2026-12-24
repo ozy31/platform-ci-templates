@@ -16,7 +16,7 @@ permissions: {}
 
 jobs:
   prod:
-    uses: ozy31/platform-ci-templates/.github/workflows/terraform-plan-apply.yml@v1.0.0
+    uses: ozy31/platform-ci-templates/.github/workflows/terraform-plan-apply.yml@v1.1.0
     permissions:
       contents: read
       id-token: write
